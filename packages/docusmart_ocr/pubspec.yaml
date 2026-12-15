@@ -1,0 +1,21 @@
+name: docusmart_ocr
+description: On-device text recognition for DocuSmart. ML Kit (Android) and Apple Vision (iOS) for English; Tesseract for Tamil.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: '>=3.44.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.docusmart.ocr
+        pluginClass: DocusmartOcrPlugin
+      ios:
+        pluginClass: DocusmartOcrPlugin

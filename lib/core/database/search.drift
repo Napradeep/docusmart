@@ -1,0 +1,29 @@
+import 'tables/tables.dart';
+
+-- Full-text index for OCR text search.
+-- The trigram tokenizer matches any substring of 3+ characters in every
+-- script, including Tamil, where word-based tokenizers split poorly, and it
+-- speeds up LIKE queries. Rows mirror ocr_pages (rowid = ocr_pages.id) and
+-- are kept in step by the triggers below. Vault items are never added.
+CREATE VIRTUAL TABLE search_index USING fts5(
+  title,
+  body,
+  document_id UNINDEXED,
+  page_no UNINDEXED,
+  tokenize = 'trigram'
+);
+
+CREATE TRIGGER ocr_pages_search_insert AFTER INSERT ON ocr_pages BEGIN
+  INSERT INTO search_index (rowid, title, body, document_id, page_no)
+    VALUES (new.id, '', new."text", new.document_id, new.page_no);
+END;
+
+CREATE TRIGGER ocr_pages_search_delete AFTER DELETE ON ocr_pages BEGIN
+  DELETE FROM search_index WHERE rowid = old.id;
+END;
+
+CREATE TRIGGER ocr_pages_search_update AFTER UPDATE ON ocr_pages BEGIN
+  DELETE FROM search_index WHERE rowid = old.id;
+  INSERT INTO search_index (rowid, title, body, document_id, page_no)
+    VALUES (new.id, '', new."text", new.document_id, new.page_no);
+END;
