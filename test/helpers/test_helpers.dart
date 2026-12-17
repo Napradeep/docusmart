@@ -7,9 +7,11 @@ import 'package:docusmart/core/services/app_logger.dart';
 import 'package:docusmart/core/services/app_storage_service.dart';
 import 'package:docusmart/core/services/external_file_services.dart';
 import 'package:docusmart/core/services/preferences_service.dart';
+import 'package:docusmart/core/services/thumbnail_cache.dart';
 import 'package:docusmart/features/files/data/file_picker_service.dart';
 import 'package:docusmart/features/files/domain/file_models.dart';
 import 'package:docusmart/features/scanner/data/document_scanner_service.dart';
+import 'package:docusmart/shared/models/document_enums.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:image/image.dart' as img;
@@ -207,3 +209,19 @@ class FakeAppLauncher implements ExternalAppLauncher {
 
 ImportSource textSource(String name, String content) =>
     ImportSource(name: name, openRead: () => Stream.value(content.codeUnits));
+
+/// Records thumbnail requests; returns [result] (null: "cannot draw").
+class FakeThumbnailRenderer implements ThumbnailRenderer {
+  Uint8List? result;
+  final List<String> paths = [];
+
+  @override
+  Future<Uint8List?> render(
+    String path,
+    DocumentFileType type,
+    int maxSide,
+  ) async {
+    paths.add(path);
+    return result;
+  }
+}

@@ -186,7 +186,7 @@ abstract final class LibraryActions {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                DocumentListTile(document: doc, onTap: () {}),
+                DocumentListTile(document: doc, onTap: null),
                 const Divider(),
                 if (!doc.isDeleted)
                   ListTile(
@@ -304,7 +304,7 @@ abstract final class LibraryActions {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              FolderListTile(folder: folder, onTap: () {}),
+              FolderListTile(folder: folder, onTap: null),
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.drive_file_rename_outline_rounded),

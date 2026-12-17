@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:docusmart/app.dart';
@@ -8,6 +9,7 @@ import 'package:docusmart/core/di/injection.dart';
 import 'package:docusmart/core/errors/app_exception.dart';
 import 'package:docusmart/features/files/domain/file_models.dart';
 import 'package:docusmart/features/pdf_tools/domain/table_extractor.dart';
+import 'package:docusmart/shared/widgets/document_thumbnail.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -33,6 +35,7 @@ void main() {
   late FakeBackupDestination backupDestination;
   late FakePdfEditor pdfEditor;
   late FakePdfPageReader pageReader;
+  late FakeThumbnailRenderer thumbnails;
 
   setUp(() async {
     dirs = await TempStorageDirectories.create();
@@ -47,6 +50,7 @@ void main() {
     savedBackup = File('${dirs.base.path}/saved-backup.zip');
     backupDestination = FakeBackupDestination(savedBackup);
     pdfEditor = FakePdfEditor();
+    thumbnails = FakeThumbnailRenderer();
     pageReader = FakePdfPageReader([
       'Payment is due on the fifth day of every month. Late payment adds '
           'a fee of five hundred rupees each week.',
@@ -99,6 +103,7 @@ void main() {
     pdfEditor: pdfEditor,
     overlayRenderer: FakeOverlayRenderer(),
     pdfPageReader: pageReader,
+    thumbnailRenderer: thumbnails,
   );
 
   /// Real file and database I/O does not run inside the fake test clock,
@@ -322,6 +327,43 @@ void main() {
       await tester.tap(find.text('Merge 2 PDFs'));
       await pumpUntilFound(tester, find.text('Merged 2 PDFs into Merged.pdf.'));
       expect(pdfEditor.merges.single, hasLength(2));
+
+      await disposeApp(tester);
+    });
+
+    testWidgets('a running job can be cancelled', (tester) async {
+      await startApp(tester);
+      picker.next = [
+        textSource('One.pdf', '%PDF-1.4 one'),
+        textSource('Two.pdf', '%PDF-1.4 two'),
+      ];
+      await tester.tap(find.text('Import'));
+      await pumpUntilFound(tester, find.text('Imported 2 files.'));
+      tester
+          .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))
+          .removeCurrentSnackBar();
+
+      await openTool(tester, 'Merge PDF');
+      await pumpUntilFound(tester, find.text('Choose at least 2 PDFs'));
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'One.pdf'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Two.pdf'));
+      await tester.pumpAndSettle();
+
+      pdfEditor.mergeGate = Completer<void>();
+      await tester.ensureVisible(find.text('Merge 2 PDFs'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Merge 2 PDFs'));
+      await pumpUntilFound(tester, find.text('Working… Keep DocuSmart open.'));
+      await tester.pump(const Duration(seconds: 1)); // the bar slides in
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pump();
+      expect(find.text('Stopping…'), findsOneWidget);
+      pdfEditor.mergeGate!.complete();
+      await pumpUntilFound(tester, find.text('Cancelled. Nothing was saved.'));
+      expect(pdfEditor.merges, hasLength(1));
+      expect(find.textContaining('Merged 2 PDFs'), findsNothing);
 
       await disposeApp(tester);
     });
@@ -692,6 +734,48 @@ void main() {
     picker.next = [textSource('water.txt', 'bill')];
     await tester.tap(find.widgetWithText(FilledButton, 'Import files'));
     await pumpUntilFound(tester, find.widgetWithText(ListTile, 'water.txt'));
+    await disposeApp(tester);
+  });
+
+  testWidgets('PDFs show a thumbnail; other files keep their icon', (
+    tester,
+  ) async {
+    // A real 1x1 PNG, so the thumbnail can be decoded and shown.
+    thumbnails.result = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/'
+      'PchI7wAAAABJRU5ErkJggg==',
+    );
+    await startApp(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Files'));
+    await pumpUntilFound(tester, find.text('No files yet'));
+    picker.next = [
+      // Content no other test uses: thumbnails are cached by checksum.
+      textSource('Lease.pdf', '%PDF-1.4 thumbnail test'),
+      textSource('notes.txt', 'hello'),
+    ];
+    imageCache
+      ..clear()
+      ..clearLiveImages();
+    await tester.tap(find.widgetWithText(FilledButton, 'Import files'));
+    await pumpUntilFound(tester, find.widgetWithText(ListTile, 'notes.txt'));
+
+    bool hasThumbnail(String name) => find
+        .descendant(
+          of: find.widgetWithText(ListTile, name),
+          matching: find.byWidgetPredicate(
+            (w) => w is Image && w.image is DocumentThumbnailImage,
+          ),
+        )
+        .evaluate()
+        .isNotEmpty;
+    expect(hasThumbnail('Lease.pdf'), isTrue);
+    expect(hasThumbnail('notes.txt'), isFalse);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
+    expect(thumbnails.paths, hasLength(1));
+    expect(thumbnails.paths.single, endsWith('.pdf'));
     await disposeApp(tester);
   });
 

@@ -1,13 +1,19 @@
 import 'package:flutter/material.dart';
 
+import '../../core/di/injection.dart';
+import '../../core/errors/app_exception.dart';
+import '../../core/services/app_storage_service.dart';
+import '../../core/services/thumbnail_cache.dart';
 import '../../core/theme/app_theme.dart';
 import '../extensions/byte_size_extension.dart';
 import '../extensions/context_extensions.dart';
 import '../extensions/date_format_extension.dart';
 import '../models/library_models.dart';
+import 'document_thumbnail.dart';
 import 'file_type_visuals.dart';
 
-/// Square icon badge for a document type.
+/// Square badge for a document: a thumbnail of PDFs and pictures once it
+/// is drawn, otherwise (and while it loads) the icon for its type.
 class FileTypeBadge extends StatelessWidget {
   const FileTypeBadge({super.key, required this.document, this.size = 40});
 
@@ -17,14 +23,49 @@ class FileTypeBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = document.fileType.colorFor(context.theme.brightness);
+    final icon = Icon(document.fileType.icon, color: color, size: size * 0.55);
+    final thumbnail = _thumbnail();
     return Container(
       width: size,
       height: size,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(AppRadius.sm),
       ),
-      child: Icon(document.fileType.icon, color: color, size: size * 0.55),
+      child: thumbnail == null
+          ? icon
+          : Image(
+              image: thumbnail,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              excludeFromSemantics: true,
+              frameBuilder: (context, child, frame, synchronous) =>
+                  frame == null ? Center(child: icon) : child,
+              errorBuilder: (context, error, stackTrace) => Center(child: icon),
+            ),
+    );
+  }
+
+  DocumentThumbnailImage? _thumbnail() {
+    if (!ThumbnailCache.supports(document.fileType) ||
+        !getIt.isRegistered<ThumbnailCache>() ||
+        !getIt.isRegistered<AppStorageService>()) {
+      return null;
+    }
+    final String path;
+    try {
+      path = getIt<AppStorageService>().resolve(document.relativePath).path;
+    } on PathTraversalException {
+      return null;
+    }
+    return DocumentThumbnailImage(
+      cache: getIt<ThumbnailCache>(),
+      checksum: document.checksum,
+      path: path,
+      type: document.fileType,
     );
   }
 }
@@ -82,7 +123,9 @@ class DocumentListTile extends StatelessWidget {
   });
 
   final Document document;
-  final VoidCallback onTap;
+
+  /// Null for a header that only shows the item, such as atop its menu.
+  final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
   /// Shows a ⋮ button when set.
@@ -147,7 +190,9 @@ class FolderListTile extends StatelessWidget {
   });
 
   final Folder folder;
-  final VoidCallback onTap;
+
+  /// Null for a header that only shows the folder, such as atop its menu.
+  final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onMore;
   final bool selected;

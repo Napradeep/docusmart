@@ -8,6 +8,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/errors/app_failure.dart';
 import '../../../../core/errors/result.dart';
+import '../../../../core/utils/cancel_token.dart';
 import '../../../../shared/models/library_models.dart';
 import '../../domain/pdf_tool_models.dart';
 import '../../domain/text_insights.dart';
@@ -236,6 +237,11 @@ final class PdfToolExcelSaveRequested extends PdfToolEvent {
   List<Object?> get props => [oneSheet];
 }
 
+/// Stops the running job at its next step. Nothing is saved.
+final class PdfToolCancelRequested extends PdfToolEvent {
+  const PdfToolCancelRequested();
+}
+
 /// One question and the passages found for it.
 final class PdfAnswer extends Equatable {
   const PdfAnswer(this.question, this.matches);
@@ -388,6 +394,17 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
     on<PdfToolEditRequested>(_onEdit, transformer: droppable());
     on<PdfToolTablesRequested>(_onTables, transformer: droppable());
     on<PdfToolExcelSaveRequested>(_onSaveExcel, transformer: droppable());
+    // Not queued behind the job it stops.
+    on<PdfToolCancelRequested>((event, emit) => _cancel?.cancel());
+  }
+
+  /// The running job's token, for [PdfToolCancelRequested].
+  CancelToken? _cancel;
+
+  @override
+  Future<void> close() {
+    _cancel?.cancel();
+    return super.close();
   }
 
   /// Which list [PdfToolStarted] loaded, for refreshing it after a run.
@@ -519,7 +536,11 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
   Future<void> _onMerge(
     PdfToolMergeRequested event,
     Emitter<PdfToolState> emit,
-  ) => _run(emit, () => _repository.merge(state.selectedIds, event.name));
+  ) => _run(
+    emit,
+    (cancel) =>
+        _repository.merge(state.selectedIds, event.name, cancel: cancel),
+  );
 
   Future<void> _onSplit(
     PdfToolSplitRequested event,
@@ -539,7 +560,10 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
       }
     }
     emit(state.copyWith(inputError: () => null));
-    await _run(emit, () => _repository.split(info.documentId, ranges));
+    await _run(
+      emit,
+      (cancel) => _repository.split(info.documentId, ranges, cancel: cancel),
+    );
   }
 
   Future<void> _onOrganize(
@@ -548,7 +572,11 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
   ) async {
     final info = state.info;
     if (info == null) return;
-    await _run(emit, () => _repository.organize(info.documentId, state.pages));
+    await _run(
+      emit,
+      (cancel) =>
+          _repository.organize(info.documentId, state.pages, cancel: cancel),
+    );
   }
 
   Future<void> _onImages(
@@ -559,7 +587,8 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
     if (info == null) return;
     await _run(
       emit,
-      () => _repository.toImages(info.documentId, event.quality),
+      (cancel) =>
+          _repository.toImages(info.documentId, event.quality, cancel: cancel),
     );
   }
 
@@ -575,7 +604,8 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
     if (problem != null) return;
     await _run(
       emit,
-      () => _repository.watermark(info.documentId, event.options),
+      (cancel) =>
+          _repository.watermark(info.documentId, event.options, cancel: cancel),
     );
   }
 
@@ -587,7 +617,11 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
     if (info == null) return;
     await _run(
       emit,
-      () => _repository.addPageNumbers(info.documentId, event.options),
+      (cancel) => _repository.addPageNumbers(
+        info.documentId,
+        event.options,
+        cancel: cancel,
+      ),
     );
   }
 
@@ -599,11 +633,12 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
     if (info == null) return;
     await _run(
       emit,
-      () => _repository.sign(
+      (cancel) => _repository.sign(
         info.documentId,
         event.signature,
         event.ink,
         event.placement,
+        cancel: cancel,
       ),
     );
   }
@@ -617,7 +652,10 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
   ) async {
     final info = state.info;
     if (info == null) return;
-    await _run(emit, () => _repository.pdfToWord(info.documentId));
+    await _run(
+      emit,
+      (cancel) => _repository.pdfToWord(info.documentId, cancel: cancel),
+    );
   }
 
   Future<void> _onCompress(
@@ -626,7 +664,11 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
   ) async {
     final info = state.info;
     if (info == null) return;
-    await _run(emit, () => _repository.compress(info.documentId, event.level));
+    await _run(
+      emit,
+      (cancel) =>
+          _repository.compress(info.documentId, event.level, cancel: cancel),
+    );
   }
 
   Future<void> _onFromWord(
@@ -635,7 +677,7 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
   ) async {
     if (state.selectedIds.length != 1) return;
     final id = state.selectedIds.single;
-    await _run(emit, () => _repository.wordToPdf(id));
+    await _run(emit, (cancel) => _repository.wordToPdf(id, cancel: cancel));
   }
 
   Future<void> _onKeyPoints(
@@ -724,7 +766,12 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
     if (info == null) return;
     await _run(
       emit,
-      () => _repository.saveText(info.documentId, event.name, event.text),
+      (cancel) => _repository.saveText(
+        info.documentId,
+        event.name,
+        event.text,
+        cancel: cancel,
+      ),
     );
   }
 
@@ -747,7 +794,11 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
   ) async {
     final info = state.info;
     if (info == null) return;
-    await _run(emit, () => _repository.edit(info.documentId, event.edits));
+    await _run(
+      emit,
+      (cancel) =>
+          _repository.edit(info.documentId, event.edits, cancel: cancel),
+    );
   }
 
   Future<void> _onTables(
@@ -757,7 +808,12 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
     final info = state.info;
     if (info == null || state.busy) return;
     emit(state.copyWith(status: PdfToolStatus.working, failure: () => null));
-    final result = await _repository.pageTables(info.documentId);
+    final cancel = _cancel = CancelToken();
+    final result = await _repository.pageTables(
+      info.documentId,
+      cancel: cancel,
+    );
+    if (identical(_cancel, cancel)) _cancel = null;
     switch (result) {
       case Ok(:final value):
         emit(state.copyWith(status: PdfToolStatus.ready, tables: () => value));
@@ -777,10 +833,11 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
     if (info == null || tables == null) return;
     await _run(
       emit,
-      () => _repository.saveExcel(
+      (cancel) => _repository.saveExcel(
         info.documentId,
         tables,
         oneSheet: event.oneSheet,
+        cancel: cancel,
       ),
     );
   }
@@ -798,7 +855,8 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
     emit(state.copyWith(inputError: () => null));
     final result = await _runRaw(
       emit,
-      () => _repository.unlock(info.documentId, event.password),
+      (cancel) =>
+          _repository.unlock(info.documentId, event.password, cancel: cancel),
     );
     // A wrong password belongs next to the field, not in a message.
     if (result case Err(failure: InvalidInputFailure(:final message))) {
@@ -808,16 +866,17 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
 
   Future<void> _run(
     Emitter<PdfToolState> emit,
-    Future<Result<PdfToolResult>> Function() job,
+    Future<Result<PdfToolResult>> Function(CancelToken cancel) job,
   ) async {
     await _runRaw(emit, job);
   }
 
   Future<Result<PdfToolResult>> _runRaw(
     Emitter<PdfToolState> emit,
-    Future<Result<PdfToolResult>> Function() job,
+    Future<Result<PdfToolResult>> Function(CancelToken cancel) job,
   ) async {
     if (state.busy) return const Err(InvalidInputFailure('Please wait.'));
+    final cancel = _cancel = CancelToken();
     emit(
       state.copyWith(
         status: PdfToolStatus.working,
@@ -825,7 +884,8 @@ class PdfToolBloc extends Bloc<PdfToolEvent, PdfToolState> {
         failure: () => null,
       ),
     );
-    final result = await job();
+    final result = await job(cancel);
+    if (identical(_cancel, cancel)) _cancel = null;
     switch (result) {
       case Ok(:final value):
         // New PDFs can be used right away, so refresh the list.

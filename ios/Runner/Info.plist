@@ -18,6 +18,10 @@
 		<string>DocuSmart can use Face ID to unlock your vault. Your PIN always works too.</string>
 		<key>NSCameraUsageDescription</key>
 		<string>DocuSmart uses the camera to scan paper documents. Scans stay on this device.</string>
+		<key>NSPhotoLibraryAddUsageDescription</key>
+		<string>DocuSmart saves a picture to your Photos only when you choose Save Image while sharing.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>DocuSmart opens the photos you choose so you can turn them into PDFs or recognise their text. Photos stay on this device.</string>
 		<key>CADisableMinimumFrameDurationOnPhone</key>
 		<true/>
 		<key>CFBundleDevelopmentRegion</key>

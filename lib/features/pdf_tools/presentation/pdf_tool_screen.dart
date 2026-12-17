@@ -8,6 +8,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import '../../../core/errors/app_failure.dart';
 import '../../../core/routing/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/extensions/byte_size_extension.dart';
@@ -43,6 +44,8 @@ class PdfToolScreen extends StatelessWidget {
         final result = state.result;
         if (result != null) {
           _showResult(context, result);
+        } else if (state.failure case CancelledFailure()) {
+          context.showMessage('Cancelled. Nothing was saved.');
         } else if (state.failure != null) {
           context.showMessage(state.failure!.message, isError: true);
         }
@@ -116,14 +119,24 @@ class PdfToolScreen extends StatelessWidget {
   }
 }
 
-class _BusyBar extends StatelessWidget {
+/// Progress while a job runs, with a Cancel button. A step already inside
+/// PDFium finishes first, so the button shows "Stopping…" until it does.
+class _BusyBar extends StatefulWidget {
   const _BusyBar();
+
+  @override
+  State<_BusyBar> createState() => _BusyBarState();
+}
+
+class _BusyBarState extends State<_BusyBar> {
+  bool _stopping = false;
 
   @override
   Widget build(BuildContext context) {
     final working = context.select<PdfToolBloc, bool>(
       (b) => b.state.status == PdfToolStatus.working,
     );
+    if (!working) _stopping = false;
     return AnimatedSize(
       duration: AppMotion.medium,
       child: working
@@ -133,10 +146,34 @@ class _BusyBar extends StatelessWidget {
                 children: [
                   const LinearProgressIndicator(),
                   Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Text(
-                      'Working… Keep DocuSmart open.',
-                      style: context.textTheme.bodyMedium,
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.xs,
+                      AppSpacing.sm,
+                      AppSpacing.xs,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _stopping
+                                ? 'Stopping…'
+                                : 'Working… Keep DocuSmart open.',
+                            style: context.textTheme.bodyMedium,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _stopping
+                              ? null
+                              : () {
+                                  setState(() => _stopping = true);
+                                  context.read<PdfToolBloc>().add(
+                                    const PdfToolCancelRequested(),
+                                  );
+                                },
+                          child: const Text('Cancel'),
+                        ),
+                      ],
                     ),
                   ),
                 ],

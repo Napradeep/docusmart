@@ -224,7 +224,7 @@ packages/
   - ZIP packing and checking, PDF building and image filters run in isolates.
   - The storage-usage walk runs in an isolate.
   - Encryption runs in native code (AES-GCM) or a background isolate (Argon2id).
-- **Long jobs** (import, backup, restore, OCR, PDF creation) show progress and can be cancelled. Temporary files are cleaned when a job ends and at start-up.
+- **Long jobs** (import, backup, OCR, PDF creation, PDF tools) show progress and can be cancelled. A cancelled PDF tool saves nothing; a page PDFium is already drawing finishes first. Restore cannot be stopped once it starts writing, so the library is never left half restored. Temporary files are cleaned when a job ends and at start-up.
 
 ## Packages
 
@@ -284,6 +284,7 @@ DocuSmart/
 - The folder is excluded from iCloud backup on iOS, and Android cloud backup is turned off.
 - Deleting the app deletes everything. Users should make a DocuSmart backup first.
 - The Storage screen measures these folders, the database folder and the temporary folder in a background isolate. Phone total and free space come from a small platform channel (`StatFs` on Android, `volumeTotalCapacity` / `volumeAvailableCapacityForImportantUsage` on iOS). "Clear temporary files" removes only items older than 10 minutes, so work in progress is never deleted.
+- Library thumbnails (page 1 of a PDF, or a picture, at most 192 px) are kept as PNG files in `thumbnails/` inside the app's cache folder, named by the file's SHA-256. At most two are drawn at once, on demand, as rows scroll into view. They are removed when their file leaves the library (permanent delete, emptied recycle bin, or a move into the vault). The system may clear the cache folder at any time; thumbnails are then drawn again.
 
 ## Backup file format
 
@@ -374,7 +375,7 @@ Phones are slower than a Mac, so treat these as relative numbers.
 - **Biometric unlock on Android** needs Android 9 (API 28) or later. On Android 7–8 the vault uses the PIN only.
 - **Backups are not encrypted** (vault files excepted). Store backup files somewhere safe.
 - **Office files** (Word, Excel, PowerPoint) are not previewed inside the app. DocuSmart shows their details and opens them in another app.
-- **No image thumbnails in file lists:** lists show file-type icons. The viewers load images at screen size.
+- **Thumbnails** are made only for PDFs (page 1) and pictures. Office and text files keep their file-type icon. Password-protected PDFs show the icon too. Vault files never get a thumbnail.
 - **PDF tools not included:** Protect PDF (adding a password) needs a PDF encryption writer; the only maintained Flutter option (Syncfusion) is conditionally licensed, so it is left out. A written (generative) AI summary and chat would need a cloud AI service, which breaks the "never upload" rule, so Key points and Ask the PDF use offline word statistics instead. Changing the PDF's own text is not built (Edit PDF adds things on top of pages).
 - **PDF to Word and Word to PDF keep text only:** lines, paragraphs, tabs and page breaks; not layout, tables, pictures or fonts. Old binary .doc files are refused (save as .docx first).
 - **Key points and Ask the PDF match words, not meaning.** Key points picks existing sentences (it does not rewrite them). Ask the PDF finds passages that use the words of the question, with simple word endings matched ("invoices" finds "invoice"). It does not know synonyms: "dog" does not find "pets". When only part of the question's words are found, the answer is labelled "Partly matches". Scanned PDFs need Text recognition (OCR) first.

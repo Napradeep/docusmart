@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:docusmart/core/errors/app_exception.dart';
@@ -42,9 +43,13 @@ class FakePdfEditor implements PdfEditor {
     );
   }
 
+  /// When set, [merge] waits for it, so a test can act mid-job.
+  Completer<void>? mergeGate;
+
   @override
   Future<void> merge(List<String> inputs, String output) async {
     merges.add(inputs);
+    await mergeGate?.future;
     await File(output).writeAsString('%PDF-1.4 merged ${inputs.length}');
   }
 

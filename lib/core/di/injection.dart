@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:cryptography_flutter/cryptography_flutter.dart';
 import 'package:get_it/get_it.dart';
+import 'package:path/path.dart' as p;
 
 import '../../features/backup/data/backup_archiver.dart';
 import '../../features/backup/data/backup_destination.dart';
@@ -65,6 +66,7 @@ import '../security/vault_session.dart';
 import '../services/app_logger.dart';
 import '../services/app_storage_service.dart';
 import '../services/disk_space.dart';
+import '../services/thumbnail_cache.dart';
 import '../services/external_file_services.dart';
 import '../services/preferences_service.dart';
 
@@ -101,6 +103,7 @@ Future<void> configureDependencies(
   AdService? adService,
   PdfEditor? pdfEditor,
   OverlayRenderer? overlayRenderer,
+  ThumbnailRenderer? thumbnailRenderer,
 }) async {
   // Core services.
   final appLogger = logger ?? AppLogger();
@@ -122,6 +125,16 @@ Future<void> configureDependencies(
   );
   await storage.init();
   getIt.registerSingleton<AppStorageService>(storage);
+
+  // Library thumbnails, in the cache folder (not backed up, never vault).
+  final cacheBase = await storageDirectories.cacheBase();
+  getIt.registerSingleton<ThumbnailCache>(
+    ThumbnailCache(
+      Directory(p.join(cacheBase.path, 'thumbnails')),
+      thumbnailRenderer ?? const EngineThumbnailRenderer(),
+      appLogger,
+    ),
+  );
 
   getIt.registerLazySingleton<AppDatabase>(
     () => database ?? AppDatabase.open(),
@@ -187,7 +200,13 @@ Future<void> configureDependencies(
   // Repositories.
   getIt
     ..registerLazySingleton<FileRepository>(
-      () => FileRepositoryImpl(getIt(), getIt(), getIt(), getIt()),
+      () => FileRepositoryImpl(
+        getIt(),
+        getIt(),
+        getIt(),
+        getIt(),
+        thumbnails: getIt(),
+      ),
     )
     ..registerLazySingleton<SettingsRepository>(
       () => SettingsRepositoryImpl(getIt(), getIt()),

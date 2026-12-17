@@ -11,6 +11,7 @@ import '../../../core/errors/error_mapper.dart';
 import '../../../core/errors/result.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/services/app_storage_service.dart';
+import '../../../core/services/thumbnail_cache.dart';
 import '../../../core/utils/cancel_token.dart';
 import '../../../core/utils/file_ingest.dart';
 import '../../../core/utils/file_name_utils.dart';
@@ -27,6 +28,7 @@ class FileRepositoryImpl implements FileRepository {
     this._errors,
     this._logger, {
     DateTime Function()? clock,
+    this._thumbnails,
   }) : _now = clock ?? DateTime.now;
 
   final AppDatabase _db;
@@ -34,6 +36,9 @@ class FileRepositoryImpl implements FileRepository {
   final ErrorMapper _errors;
   final AppLogger _logger;
   final DateTime Function() _now;
+
+  /// Thumbnails of files that leave the library are deleted with them.
+  final ThumbnailCache? _thumbnails;
 
   static const _maxFolderDepth = 128;
 
@@ -627,16 +632,16 @@ class FileRepositoryImpl implements FileRepository {
     Set<int> documentIds = const {},
     Set<int> folderIds = const {},
   }) => _errors.guard('deletePermanently', () async {
-    final paths = await _db.transaction(
+    final removed = await _db.transaction(
       () => _deleteRows(documentIds, folderIds),
     );
-    await _deleteStoredFiles(paths);
+    await _deleteStoredFiles(removed);
   });
 
   @override
   Future<Result<void>> emptyRecycleBin() =>
       _errors.guard('emptyRecycleBin', () async {
-        final paths = await _db.transaction(() async {
+        final removed = await _db.transaction(() async {
           final folderIds = await (_db.select(
             _db.folders,
           )..where((f) => f.isDeleted.equals(true))).map((f) => f.id).get();
@@ -645,7 +650,7 @@ class FileRepositoryImpl implements FileRepository {
           )..where((d) => d.isDeleted.equals(true))).map((d) => d.id).get();
           return _deleteRows(docIds.toSet(), folderIds.toSet());
         });
-        await _deleteStoredFiles(paths);
+        await _deleteStoredFiles(removed);
       });
 
   // -------------------------------------------------------------- export
@@ -907,7 +912,7 @@ class FileRepositoryImpl implements FileRepository {
 
   /// Deletes rows (cascading to bookmarks, OCR and history) and returns
   /// the relative paths of the files to remove afterwards.
-  Future<List<String>> _deleteRows(
+  Future<List<DocumentRow>> _deleteRows(
     Set<int> documentIds,
     Set<int> folderIds,
   ) async {
@@ -934,17 +939,20 @@ class FileRepositoryImpl implements FileRepository {
     for (final id in allFolderIds) {
       await (_db.delete(_db.folders)..where((f) => f.id.equals(id))).go();
     }
-    return [for (final d in docs) d.relativePath];
+    return docs;
   }
 
-  Future<void> _deleteStoredFiles(List<String> relativePaths) async {
-    for (final relative in relativePaths) {
+  Future<void> _deleteStoredFiles(List<DocumentRow> docs) async {
+    for (final doc in docs) {
       try {
-        await _deleteQuietly(_storage.resolve(relative));
+        await _deleteQuietly(_storage.resolve(doc.relativePath));
       } on PathTraversalException catch (error) {
         _logger.warning('Skipped deleting an invalid path', error: error);
       }
     }
+    // A copy with the same content may still be in the library: its
+    // thumbnail is simply drawn again when it is shown.
+    await _thumbnails?.remove({for (final doc in docs) doc.checksum});
   }
 
   File _fileFor(DocumentRow row) => _storage.resolve(row.relativePath);

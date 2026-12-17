@@ -86,7 +86,6 @@ class DocusmartOcrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 // message, which may hold a file path.
                 Log.w(TAG, "recognize failed ($engine): ${e.javaClass.name}" +
                     (e.cause?.let { " caused by ${it.javaClass.name}" } ?: ""))
-                Log.w(TAG, "TEMP-TRACE", e)
                 Pair(null, if (e is java.io.IOException) "IMAGE" else "OCR")
             }
             main.post {

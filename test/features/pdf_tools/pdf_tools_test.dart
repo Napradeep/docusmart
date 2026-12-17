@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -9,6 +10,7 @@ import 'package:docusmart/core/errors/app_failure.dart';
 import 'package:docusmart/core/errors/error_mapper.dart';
 import 'package:docusmart/core/errors/result.dart';
 import 'package:docusmart/core/services/app_storage_service.dart';
+import 'package:docusmart/core/utils/cancel_token.dart';
 import 'package:docusmart/features/files/data/file_repository_impl.dart';
 import 'package:docusmart/features/pdf_tools/data/docx_codec.dart';
 import 'package:docusmart/features/pdf_tools/data/pdf_stamper.dart';
@@ -256,6 +258,24 @@ void main() {
       expect(row.source, DocumentSource.converted);
       // Originals are untouched and the temporary work folder is gone.
       expect(await names(), containsAll(['a.pdf', 'b.pdf']));
+      expect(storage.tempDir.listSync(), isEmpty);
+    });
+
+    test('a cancelled job saves nothing and cleans up', () async {
+      final a = await add('a.pdf', '%PDF-1.4 a');
+      final b = await add('b.pdf', '%PDF-1.4 b');
+      final before = await names();
+      editor.mergeGate = Completer<void>();
+      final cancel = CancelToken();
+
+      final running = repo.merge([a, b], 'Both', cancel: cancel);
+      await pumpEventQueue();
+      expect(editor.merges, hasLength(1)); // inside PDFium
+      cancel.cancel();
+      editor.mergeGate!.complete();
+
+      expect(err(await running), isA<CancelledFailure>());
+      expect(await names(), before);
       expect(storage.tempDir.listSync(), isEmpty);
     });
 
@@ -860,6 +880,32 @@ void main() {
       expect(done.result!.message, 'Merged 3 PDFs into Joined.pdf.');
       expect(done.documents.map((d) => d.name), contains('Joined.pdf'));
       expect(editor.merges.single, hasLength(3));
+    });
+
+    test('Cancel stops a running job and nothing is saved', () async {
+      final a = await add('a.pdf');
+      final b = await add('b.pdf');
+      bloc.add(const PdfToolStarted());
+      await settle((s) => s.status == PdfToolStatus.ready);
+      bloc
+        ..add(PdfToolDocumentToggled(a))
+        ..add(PdfToolDocumentToggled(b));
+      await settle((s) => s.selectedIds.length == 2);
+
+      editor.mergeGate = Completer<void>();
+      bloc.add(const PdfToolMergeRequested('Both'));
+      await settle((s) => s.status == PdfToolStatus.working);
+      bloc.add(const PdfToolCancelRequested());
+      await pumpEventQueue();
+      editor.mergeGate!.complete();
+
+      final done = await settle((s) => s.failure != null);
+      expect(done.failure, isA<CancelledFailure>());
+      expect(done.status, PdfToolStatus.ready);
+      expect(done.result, isNull);
+      expect(editor.merges, hasLength(1));
+      final docs = await db.select(db.documents).get();
+      expect(docs.map((d) => d.name), isNot(contains('Both.pdf')));
     });
 
     test('split shows range mistakes next to the field', () async {

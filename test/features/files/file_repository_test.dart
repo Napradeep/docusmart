@@ -1,17 +1,20 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:docusmart/core/database/app_database.dart';
 import 'package:docusmart/core/errors/app_failure.dart';
 import 'package:docusmart/core/errors/error_mapper.dart';
 import 'package:docusmart/core/errors/result.dart';
 import 'package:docusmart/core/services/app_storage_service.dart';
+import 'package:docusmart/core/services/thumbnail_cache.dart';
 import 'package:docusmart/core/utils/cancel_token.dart';
 import 'package:docusmart/features/files/data/file_repository_impl.dart';
 import 'package:docusmart/features/files/domain/file_models.dart';
 import 'package:docusmart/shared/models/document_enums.dart';
 import 'package:docusmart/shared/models/library_models.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 import '../../helpers/test_helpers.dart';
 
@@ -417,6 +420,47 @@ void main() {
       ok(await repo.moveToRecycleBin(folderIds: {a.id}));
       ok(await repo.deletePermanently(folderIds: {a.id}));
       expect(err(await repo.documentDetails(doc.id)), isA<NotFoundFailure>());
+    });
+
+    test('thumbnails go when their files leave the library', () async {
+      final logger = silentLogger();
+      final renderer = FakeThumbnailRenderer()
+        ..result = Uint8List.fromList([1]);
+      final thumbs = ThumbnailCache(
+        Directory(p.join(dirs.base.path, 'thumbs')),
+        renderer,
+        logger,
+      );
+      repo = FileRepositoryImpl(
+        db,
+        storage,
+        ErrorMapper(logger),
+        logger,
+        thumbnails: thumbs,
+      );
+      final docs = await importFiles({'a.pdf': '%PDF-1.4 a', 'b.pdf': 'b'});
+      File thumbOf(Document d) =>
+          File(p.join(dirs.base.path, 'thumbs', '${d.checksum}.png'));
+      for (final d in docs) {
+        await thumbs.load(
+          checksum: d.checksum,
+          path: storage.resolve(d.relativePath).path,
+          type: DocumentFileType.pdf,
+        );
+        expect(thumbOf(d).existsSync(), isTrue);
+      }
+
+      // In the recycle bin it is still the user's file: kept.
+      ok(await repo.moveToRecycleBin(documentIds: {docs[0].id}));
+      expect(thumbOf(docs[0]).existsSync(), isTrue);
+      // Deleted for good (also how Move to vault removes it): gone.
+      ok(await repo.deletePermanently(documentIds: {docs[0].id}));
+      expect(thumbOf(docs[0]).existsSync(), isFalse);
+      expect(thumbOf(docs[1]).existsSync(), isTrue);
+
+      ok(await repo.moveToRecycleBin(documentIds: {docs[1].id}));
+      ok(await repo.emptyRecycleBin());
+      expect(thumbOf(docs[1]).existsSync(), isFalse);
     });
 
     test('restore renames on a name conflict', () async {
