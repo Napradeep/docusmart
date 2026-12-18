@@ -2,17 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/extensions/context_extensions.dart';
-import '../../../../shared/extensions/date_format_extension.dart';
 import '../../../../shared/widgets/state_views.dart';
 import '../../domain/viewer_models.dart';
 import '../bloc/viewer_bloc.dart';
 import 'file_fallback_view.dart';
+import 'pdf_bookmarks_sheet.dart';
+import 'pdf_page_indicator.dart';
+import 'pdf_page_jump_dialog.dart';
+import 'pdf_password_dialog.dart';
+import 'pdf_thumbnail_sheet.dart';
 import 'viewer_menu.dart';
 
 /// PDF viewer: zoom, text search, page jump, thumbnails, bookmarks, resume,
@@ -110,7 +113,7 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
     final password = await showDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _PasswordDialog(
+      builder: (_) => PdfPasswordDialog(
         fileName: widget.document.document.name,
         showError: _passwordAttempts > 1,
       ),
@@ -120,12 +123,13 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
   }
 
   void _onViewerReady(PdfDocument document, PdfViewerController controller) {
+    if (!mounted) return;
     _bloc.add(ViewerPdfLoaded(document.pages.length));
     setState(() => _ready = true);
   }
 
   void _onPageChanged(int? page) {
-    if (page != null) _bloc.add(ViewerPageChanged(page));
+    if (mounted && page != null) _bloc.add(ViewerPageChanged(page));
   }
 
   void _openSearch() {
@@ -157,7 +161,7 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
     final count = _controller.pageCount;
     final page = await showDialog<int>(
       context: context,
-      builder: (_) => _PageJumpDialog(
+      builder: (_) => PdfPageJumpDialog(
         pageCount: count,
         currentPage: _bloc.state.currentPage,
       ),
@@ -171,7 +175,7 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => _ThumbnailSheet(
+      builder: (_) => PdfThumbnailSheet(
         document: document,
         currentPage: _bloc.state.currentPage,
       ),
@@ -184,7 +188,7 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
       context: context,
       showDragHandle: true,
       builder: (_) =>
-          BlocProvider.value(value: _bloc, child: const _BookmarksSheet()),
+          BlocProvider.value(value: _bloc, child: const PdfBookmarksSheet()),
     );
     if (page != null) _goToPage(page);
   }
@@ -274,7 +278,7 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
               right: 0,
               bottom: AppSpacing.lg,
               child: Center(
-                child: _PageIndicator(
+                child: PdfPageIndicator(
                   page: page,
                   pageCount: state.pageCount!,
                   onTap: _showPageJump,
@@ -334,280 +338,6 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
           icon: const Icon(Icons.keyboard_arrow_down_rounded),
         ),
       ],
-    );
-  }
-}
-
-class _PageIndicator extends StatelessWidget {
-  const _PageIndicator({
-    required this.page,
-    required this.pageCount,
-    required this.onTap,
-  });
-
-  final int page;
-  final int pageCount;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: context.colors.inverseSurface.withValues(alpha: 0.85),
-      shape: const StadiumBorder(),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.xs,
-          ),
-          child: Text(
-            '$page / $pageCount',
-            style: context.textTheme.labelLarge?.copyWith(
-              color: context.colors.onInverseSurface,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PasswordDialog extends StatefulWidget {
-  const _PasswordDialog({required this.fileName, required this.showError});
-
-  final String fileName;
-  final bool showError;
-
-  @override
-  State<_PasswordDialog> createState() => _PasswordDialogState();
-}
-
-class _PasswordDialogState extends State<_PasswordDialog> {
-  final _field = TextEditingController();
-  bool _obscure = true;
-
-  @override
-  void dispose() {
-    _field.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (_field.text.isEmpty) return;
-    Navigator.of(context).pop(_field.text);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Password required'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('"${widget.fileName}" is protected.'),
-          const SizedBox(height: AppSpacing.md),
-          TextField(
-            controller: _field,
-            autofocus: true,
-            obscureText: _obscure,
-            enableSuggestions: false,
-            autocorrect: false,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: 'Password',
-              errorText: widget.showError ? 'Incorrect password' : null,
-              suffixIcon: IconButton(
-                tooltip: _obscure ? 'Show password' : 'Hide password',
-                onPressed: () => setState(() => _obscure = !_obscure),
-                icon: Icon(
-                  _obscure
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('Open')),
-      ],
-    );
-  }
-}
-
-class _PageJumpDialog extends StatefulWidget {
-  const _PageJumpDialog({required this.pageCount, required this.currentPage});
-
-  final int pageCount;
-  final int currentPage;
-
-  @override
-  State<_PageJumpDialog> createState() => _PageJumpDialogState();
-}
-
-class _PageJumpDialogState extends State<_PageJumpDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final _field = TextEditingController(text: '${widget.currentPage}');
-
-  @override
-  void dispose() {
-    _field.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (_formKey.currentState?.validate() ?? false) {
-      Navigator.of(context).pop(int.parse(_field.text.trim()));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Go to page'),
-      content: Form(
-        key: _formKey,
-        child: TextFormField(
-          controller: _field,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          textInputAction: TextInputAction.go,
-          onFieldSubmitted: (_) => _submit(),
-          decoration: InputDecoration(
-            labelText: 'Page (1–${widget.pageCount})',
-          ),
-          validator: (value) {
-            final page = int.tryParse(value?.trim() ?? '');
-            if (page == null || page < 1 || page > widget.pageCount) {
-              return 'Enter a number from 1 to ${widget.pageCount}';
-            }
-            return null;
-          },
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('Go')),
-      ],
-    );
-  }
-}
-
-class _ThumbnailSheet extends StatelessWidget {
-  const _ThumbnailSheet({required this.document, required this.currentPage});
-
-  final PdfDocument document;
-  final int currentPage;
-
-  @override
-  Widget build(BuildContext context) {
-    final pageCount = document.pages.length;
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.75,
-      child: GridView.builder(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 140,
-          childAspectRatio: 0.66,
-          mainAxisSpacing: AppSpacing.md,
-          crossAxisSpacing: AppSpacing.md,
-        ),
-        itemCount: pageCount,
-        itemBuilder: (context, index) {
-          final page = index + 1;
-          final selected = page == currentPage;
-          return InkWell(
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            onTap: () => Navigator.of(context).pop(page),
-            child: Column(
-              children: [
-                Expanded(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: selected
-                            ? context.colors.primary
-                            : context.colors.outlineVariant,
-                        width: selected ? 2.5 : 1,
-                      ),
-                    ),
-                    child: PdfPageView(
-                      document: document,
-                      pageNumber: page,
-                      maximumDpi: 72,
-                      backgroundColor: Colors.white,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  '$page',
-                  style: context.textTheme.labelMedium?.copyWith(
-                    color: selected ? context.colors.primary : null,
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _BookmarksSheet extends StatelessWidget {
-  const _BookmarksSheet();
-
-  @override
-  Widget build(BuildContext context) {
-    final state = context.watch<ViewerBloc>().state;
-    final bookmarks = state.bookmarks;
-    if (bookmarks.isEmpty) {
-      return const SizedBox(
-        height: 260,
-        child: EmptyStateView(
-          icon: Icons.bookmark_outline_rounded,
-          title: 'No bookmarks yet',
-          message: 'Tap the bookmark icon to save the page you are reading.',
-        ),
-      );
-    }
-    return SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          for (final bookmark in bookmarks)
-            ListTile(
-              leading: const Icon(Icons.bookmark_rounded),
-              title: Text(bookmark.label ?? 'Page ${bookmark.pageNumber}'),
-              subtitle: Text(
-                'Added ${bookmark.createdAt.formatDateTime(context)}',
-              ),
-              selected: bookmark.pageNumber == state.currentPage,
-              onTap: () => Navigator.of(context).pop(bookmark.pageNumber),
-              trailing: IconButton(
-                tooltip: 'Remove bookmark',
-                onPressed: () => context.read<ViewerBloc>().add(
-                  ViewerBookmarkToggled(bookmark.pageNumber),
-                ),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

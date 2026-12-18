@@ -143,4 +143,27 @@ void main() {
     expect(results.every((r) => r != null), isTrue);
     expect(gated.most, 2);
   });
+
+  test('removal waits for an in-flight render before deleting', () async {
+    final gated = _GatedRenderer();
+    final busy = ThumbnailCache(
+      Directory(p.join(dir.path, 'thumbnails')),
+      gated,
+      silentLogger(),
+    );
+    final load = busy.load(
+      checksum: a,
+      path: '/a.pdf',
+      type: DocumentFileType.pdf,
+    );
+    await pumpEventQueue();
+    final removal = busy.remove([a]);
+    gated.open.complete();
+    await load;
+    await removal;
+    expect(
+      File(p.join(dir.path, 'thumbnails', '$a.png')).existsSync(),
+      isFalse,
+    );
+  });
 }

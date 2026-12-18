@@ -28,24 +28,30 @@ class HomeRepositoryImpl implements HomeRepository {
   Future<Result<HomeDashboard>> loadDashboard() =>
       _errors.guard('loadDashboard', () async {
         final stats = await _stats();
-        return HomeDashboard(
-          stats: stats,
-          recent: await _documents(
+        final sections = await Future.wait([
+          _documents(
             where: (d) => d.lastAccessedAt.isNotNull(),
             orderBy: (d) => OrderingTerm.desc(d.lastAccessedAt),
           ),
-          starred: await _documents(
+          _documents(
             where: (d) => d.isFavorite.equals(true),
             orderBy: (d) => OrderingTerm.asc(d.name.collate(Collate.noCase)),
           ),
-          recentlyScanned: await _documents(
+          _documents(
             where: (d) => d.source.equalsValue(DocumentSource.scanned),
             orderBy: (d) => OrderingTerm.desc(d.createdAt),
           ),
-          mostOpened: await _documents(
+          _documents(
             where: (d) => d.openCount.isBiggerThanValue(0),
             orderBy: (d) => OrderingTerm.desc(d.openCount),
           ),
+        ]);
+        return HomeDashboard(
+          stats: stats,
+          recent: sections[0],
+          starred: sections[1],
+          recentlyScanned: sections[2],
+          mostOpened: sections[3],
         );
       });
 

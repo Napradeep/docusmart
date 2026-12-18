@@ -195,6 +195,7 @@ class ThumbnailCache {
   /// Deletes the thumbnails of files that left the library.
   Future<void> remove(Iterable<String> checksums) async {
     for (final checksum in checksums) {
+      await _pending[checksum];
       _failed.remove(checksum);
       if (!_isSafeKey(checksum)) continue;
       try {
@@ -208,6 +209,7 @@ class ThumbnailCache {
 
   /// Deletes every thumbnail. They are drawn again when needed.
   Future<void> clear() async {
+    await Future.wait(_pending.values.toList());
     _failed.clear();
     try {
       if (await _directory.exists()) await _directory.delete(recursive: true);

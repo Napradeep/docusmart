@@ -47,8 +47,7 @@ class SearchRepositoryImpl implements SearchRepository {
             .customSelect(
               'SELECT d.* FROM documents d WHERE d.is_deleted = 0 AND '
               "(d.name LIKE ? ESCAPE '\\' OR lower(d.extension) = ? OR "
-              "d.mime_type LIKE ? ESCAPE '\\')$filters "
-              'LIMIT $maxResults',
+              "d.mime_type LIKE ? ESCAPE '\\')$filters",
               variables: [
                 Variable.withString(pattern),
                 Variable.withString(lower.replaceFirst(RegExp(r'^\.'), '')),
@@ -65,7 +64,7 @@ class SearchRepositoryImpl implements SearchRepository {
               'SELECT d.*, s.page_no AS hit_page, s.body AS hit_body '
               'FROM search_index s JOIN documents d ON d.id = s.document_id '
               "WHERE s.body LIKE ? ESCAPE '\\' AND d.is_deleted = 0$filters "
-              'ORDER BY d.id, s.page_no LIMIT ${maxResults * 2}',
+              'ORDER BY d.id, s.page_no',
               variables: [Variable.withString(pattern), ...filterVars],
               readsFrom: {_db.documents, _db.ocrPages},
             )
@@ -108,9 +107,12 @@ class SearchRepositoryImpl implements SearchRepository {
           }
         }
 
-        final documents = hits.values.take(maxResults).toList()
+        final documents = hits.values.toList()
           ..sort((a, b) => _compare(a, b, query.sort, lower));
-        return SearchResults(folders: folders, documents: documents);
+        return SearchResults(
+          folders: folders,
+          documents: documents.take(maxResults).toList(),
+        );
       });
 
   static int _nameScore(String name, String lower) {
